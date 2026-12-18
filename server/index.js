@@ -25,8 +25,20 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // In production Express also serves the built React app (npm run build).
 if (fs.existsSync(config.clientDist)) {
-  app.use(express.static(config.clientDist));
-  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(config.clientDist, 'index.html')));
+  // Built files in /assets have a content hash in their name, so phones may keep them for a
+  // year. The OCR files change only with a new version of the app. index.html is always
+  // checked, so a new deploy reaches phones on the next open.
+  app.use(
+    express.static(config.clientDist, {
+      setHeaders(res, filePath) {
+        const rel = path.relative(config.clientDist, filePath).replace(/\\/g, '/');
+        if (rel.startsWith('assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (rel.startsWith('ocr/')) res.setHeader('Cache-Control', 'public, max-age=604800');
+        else res.setHeader('Cache-Control', 'no-cache');
+      },
+    })
+  );
+  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(config.clientDist, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
 }
 
 app.use((err, _req, res, _next) => {

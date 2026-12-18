@@ -847,6 +847,13 @@ textarea {
   padding: 8px 10px;
 }
 
+.list-more {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 16px;
+}
+
 .empty {
   text-align: center;
   color: var(--muted);

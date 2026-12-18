@@ -3,6 +3,9 @@ import { api } from '../api.js';
 import Icon from './Icon.jsx';
 import LeadCard from './LeadCard.jsx';
 
+// With hundreds of leads, cards are added in steps as the list is scrolled.
+const PAGE = 40;
+
 const FILTERS = [
   ['', 'All'],
   ['hot', 'Hot'],
@@ -16,7 +19,9 @@ export default function LeadsPage({ refreshKey, onOpenLead, toast }) {
   const [eventFilter, setEventFilter] = useState('');
   const [events, setEvents] = useState([]);
   const [leads, setLeads] = useState(null);
+  const [shown, setShown] = useState(PAGE);
   const requestId = useRef(0);
+  const moreRef = useRef(null);
 
   useEffect(() => {
     api.events().then((r) => setEvents(r.events)).catch(() => {});
@@ -28,13 +33,29 @@ export default function LeadsPage({ refreshKey, onOpenLead, toast }) {
       () => {
         api
           .listLeads({ q: q.trim(), interest, event: eventFilter })
-          .then((r) => id === requestId.current && setLeads(r.leads))
+          .then((r) => {
+            if (id !== requestId.current) return;
+            setLeads(r.leads);
+            setShown(PAGE);
+          })
           .catch((err) => toast(err.message, 'error'));
       },
       q ? 300 : 0
     );
     return () => clearTimeout(timer);
   }, [q, interest, eventFilter, refreshKey, toast]);
+
+  const hasMore = leads ? leads.length > shown : false;
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => entries[0].isIntersecting && setShown((n) => n + PAGE),
+      { rootMargin: '800px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, shown]);
 
   return (
     <div className="page">
@@ -86,10 +107,15 @@ export default function LeadsPage({ refreshKey, onOpenLead, toast }) {
       )}
 
       <div className="lead-list">
-        {leads?.map((lead) => (
+        {leads?.slice(0, shown).map((lead) => (
           <LeadCard key={lead.id} lead={lead} onOpen={onOpenLead} />
         ))}
       </div>
+      {hasMore && (
+        <div ref={moreRef} className="list-more">
+          Loading more…
+        </div>
+      )}
     </div>
   );
 }

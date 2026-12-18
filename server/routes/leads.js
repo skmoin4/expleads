@@ -82,8 +82,12 @@ async function saveLead(req, res, lead, isNew) {
   if (!hasContactInfo(lead)) {
     return res.status(400).json({ error: 'Enter at least a name, company, email or phone number' });
   }
+  const oldKeys = [...lead.emailKeys, ...lead.phoneKeys].join(',');
   lead.refreshKeys();
-  if (!req.body.force) {
+  // When editing, ask about a duplicate only if the email or phone number was changed;
+  // otherwise a lead saved with "Save anyway" would ask again on every edit.
+  const keysChanged = isNew || oldKeys !== [...lead.emailKeys, ...lead.phoneKeys].join(',');
+  if (keysChanged && !req.body.force) {
     const duplicate = await findDuplicate(lead);
     if (duplicate) return res.status(409).json({ error: 'This visitor is already saved', duplicate });
   }
