@@ -41,6 +41,32 @@ function qrTextOfLead(lead) {
   return lead.source === 'qr' ? parts[0] : '';
 }
 
+/** A line worth showing: real words, a number or an email, not scraps the reader made from logos. */
+function readableLine(line) {
+  const l = line.trim();
+  if (/@|\d{5,}/.test(l)) return true;
+  const alnum = (l.match(/[A-Za-z0-9]/g) || []).length;
+  if (alnum < 4 || alnum / l.length < 0.7) return false;
+  return /[A-Za-z]*[aeiouy][A-Za-z]*/i.test(l) && /[A-Za-z]{4,}/.test(l);
+}
+
+/** The text read from the card photo, without the QR code part and without obvious noise. */
+function cardTextOf(rawText, source) {
+  const parts = (rawText || '').split('\n---\n').filter((p) => p.trim() && !p.startsWith('QR: '));
+  return (source === 'qr' ? parts.slice(1) : parts)
+    .join('\n')
+    .split(/\r?\n/)
+    .filter(readableLine)
+    .join('\n');
+}
+
+// The photo saved with the lead: big enough to read every line, small enough to keep the database light
+const SAVED_PHOTO = { side: 1280, quality: 0.7 };
+// The copy sent to the AI reader is sharper, because small print matters there
+const AI_PHOTO = { side: 1600, quality: 0.85 };
+
+const kb = (dataUrl) => Math.round((dataUrl.length * 3) / 4 / 1024);
+
 const qrInfo = (text, fromPhoto = false) => (text ? { text, fromPhoto, ...parseQr(text) } : null);
 
 function initialState(draft, defaultEvent) {
@@ -61,11 +87,13 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
   const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
   const [saving, setSaving] = useState(false);
+  const [showCardText, setShowCardText] = useState(false);
+  const [viewPhoto, setViewPhoto] = useState(false); // the card photo full screen
 
   const imgRef = useRef(null);
   const rotationRef = useRef(0);
   const lastOcrRef = useRef(emptyFields());
-  // Raw text shown under "Text read from card / QR": what came with the lead, the photo's QR, the card text
+  // Raw text saved with the lead: what came with it, the photo's QR, the card text
   const rawRef = useRef({ base: init.fields.rawText || '', qr: '', card: '' });
   const aliveRef = useRef(true);
   const cameraInput = useRef(null);
@@ -132,11 +160,12 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   }
 
   /** Reads the card text with AI when the server has it, otherwise with the free in-browser OCR. */
-  async function extract(img, rotation, photoUrl) {
+  async function extract(img, rotation) {
     if (aiEnabled) {
       setOcr({ progress: 0.5, label: 'Reading card with AI…', busy: true });
       try {
-        const { fields: fromAi, rawText: text } = await api.scanCard(photoUrl);
+        const sharp = renderCanvas(img, AI_PHOTO.side, rotation).toDataURL('image/jpeg', AI_PHOTO.quality);
+        const { fields: fromAi, rawText: text } = await api.scanCard(sharp);
         return { parsed: { ...emptyFields(), ...fromAi }, text };
       } catch (err) {
         if (aliveRef.current) toast(`${err.message}. Using the basic card reader instead.`, 'error');
@@ -153,10 +182,9 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   async function readCard() {
     const img = imgRef.current;
     const rotation = rotationRef.current;
-    const photoUrl = renderCanvas(img, 1600, rotation).toDataURL('image/jpeg', 0.82);
-    setPhoto(photoUrl);
+    setPhoto(renderCanvas(img, SAVED_PHOTO.side, rotation).toDataURL('image/jpeg', SAVED_PHOTO.quality));
     try {
-      const { parsed, text } = await extract(img, rotation, photoUrl);
+      const { parsed, text } = await extract(img, rotation);
       if (!aliveRef.current) return;
 
       const previous = lastOcrRef.current;
@@ -233,6 +261,16 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
 
   const imageSrc = photo || (isEdit && draft.lead.hasImage ? api.imageUrl(draft.lead) : null);
   const number = fields.mobile || fields.phone;
+  const cardText = cardTextOf(fields.rawText, fields.source);
+
+  const copyCardText = async () => {
+    try {
+      await navigator.clipboard.writeText(cardText);
+      toast('Text copied. Paste it into any field.');
+    } catch {
+      toast('Copy is not allowed here. Press and hold the text to copy it.', 'error');
+    }
+  };
   const title = isEdit ? 'Edit Lead' : { card: 'Visiting Card', qr: 'QR Code', manual: 'New Lead' }[fields.source] || 'New Lead';
 
   return (
@@ -257,7 +295,10 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
 
       <div className="photo-box">
         {imageSrc ? (
-          <img src={imageSrc} alt="Visiting card" className="card-photo" />
+          <button type="button" className="card-photo-btn" onClick={() => setViewPhoto(true)} aria-label="See the card photo bigger">
+            <img src={imageSrc} alt="Visiting card" className="card-photo" />
+            <span className="photo-zoom-hint">Tap to see bigger</span>
+          </button>
         ) : (
           <div className="photo-empty">No card photo</div>
         )}
@@ -282,6 +323,35 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
             <Icon name="image" size={16} /> Gallery
           </button>
         </div>
+        {imageSrc && !ocr && (
+          <p className="photo-saved">
+            <Icon name="image" size={14} />
+            {photo ? `This photo will be saved with the lead (${kb(photo)} KB).` : 'Card photo saved with this lead.'}
+          </p>
+        )}
+
+        {cardText && !ocr && (
+          <div className="card-text">
+            <button type="button" className="card-text-toggle" onClick={() => setShowCardText((v) => !v)} aria-expanded={showCardText}>
+              <span>
+                <strong>All text found on the card</strong>
+                <span className="muted small">What the app could read in the photo. It may have small mistakes; copy from here if a detail is missing below.</span>
+              </span>
+              <svg className={`chevron ${showCardText ? 'open' : ''}`} viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {showCardText && (
+              <div className="card-text-body">
+                <pre>{cardText}</pre>
+                <button type="button" className="btn btn-light btn-sm" onClick={copyCardText}>
+                  Copy text
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={pickFile} />
         <input ref={galleryInput} type="file" accept="image/*" hidden onChange={pickFile} />
       </div>
@@ -386,13 +456,6 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
           </label>
         </section>
 
-        {fields.rawText && (
-          <details className="raw-text">
-            <summary>Text read from card / QR</summary>
-            <pre>{fields.rawText}</pre>
-          </details>
-        )}
-
         {isEdit && (
           <p className="muted small center">
             Added {timeAgo(draft.lead.createdAt)}
@@ -409,6 +472,16 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
           </button>
         </div>
       </form>
+
+      {viewPhoto && imageSrc && (
+        <div className="photo-viewer" role="dialog" aria-label="Card photo">
+          <button type="button" className="photo-viewer-close" onClick={() => setViewPhoto(false)} aria-label="Close">
+            <Icon name="close" />
+          </button>
+          <img src={imageSrc} alt="Visiting card" onClick={() => setViewPhoto(false)} />
+          <p className="photo-viewer-hint">Pinch to zoom. Tap the photo to close.</p>
+        </div>
+      )}
     </div>
   );
 }

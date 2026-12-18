@@ -7,7 +7,8 @@ Mobile web app for exhibitions: take a photo of a visitor's visiting card or sca
   - **Free reader** (no key): OCR in the phone's browser (Tesseract.js) with badge-aware parsing. Works best on a clear, close photo.
   - A QR code in the same photo is read too, and its details are added.
 - **QR code**: vCard, MECARD, BIZCARD, badge QR (JSON, `Name: …` lines, or fields joined with `|` such as `PQR212984|NAME|COMPANY|MD`), `tel:` / `mailto:` / website links. Many exhibition badges only carry a registration ID in the QR; the app says so and the printed name/company are read from the photo instead.
-- Every result opens in an editable form before saving. The card photo is stored with the lead.
+- Every result opens in an editable form before saving. The form shows what the QR code said in plain words, and all text found on the card (under the photo, with a Copy button).
+- The card photo is saved with the lead, compressed to 1280 px JPEG (usually 100-250 KB). Tap it to see it full screen.
 - Hot / Warm / Cold interest, follow-up status, quick notes, exhibition name, who captured it
 - Duplicate warning (same email or same phone number, in any format)
 - Leads list with search and filters, Call / WhatsApp / Email / save to phone contacts
