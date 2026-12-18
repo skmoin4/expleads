@@ -13,9 +13,11 @@ export function loadImage(file) {
 
 /** Draws the photo scaled to fit maxSide (optionally enlarged) and rotated by 0/90/180/270 degrees. */
 export function renderCanvas(img, maxSide, rotation = 0, maxUpscale = 1) {
-  const scale = Math.min(maxUpscale, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-  const w = Math.round(img.naturalWidth * scale);
-  const h = Math.round(img.naturalHeight * scale);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const scale = Math.min(maxUpscale, maxSide / Math.max(iw, ih));
+  const w = Math.round(iw * scale);
+  const h = Math.round(ih * scale);
   const sideways = rotation % 180 !== 0;
   const canvas = document.createElement('canvas');
   canvas.width = sideways ? h : w;
@@ -27,11 +29,28 @@ export function renderCanvas(img, maxSide, rotation = 0, maxUpscale = 1) {
   return canvas;
 }
 
-/** Shrinks a large phone photo (QR decoding is faster and more reliable on smaller images). */
-export async function shrinkToFile(file, maxSide = 1400) {
-  const img = await loadImage(file);
-  const canvas = renderCanvas(img, maxSide);
-  URL.revokeObjectURL(img.src);
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
-  return new File([blob], 'qr.jpg', { type: 'image/jpeg' });
+/**
+ * Opens a phone photo once and returns it as a canvas no bigger than maxSide.
+ * createImageBitmap decodes the 12-50 MP photo off the main thread (an <img> drawn to a canvas
+ * decodes on it, which takes many seconds on a budget phone), and the smaller copy saves memory.
+ */
+export async function openPhoto(file, maxSide = 3200) {
+  let source = null;
+  if (typeof createImageBitmap === 'function') {
+    try {
+      source = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      source = null; // older browser or a format it can't decode this way: use an <img>
+    }
+  }
+  if (!source) {
+    source = await loadImage(file);
+    await source.decode?.().catch(() => {});
+  }
+  try {
+    return renderCanvas(source, maxSide);
+  } finally {
+    if (source.close) source.close();
+    else URL.revokeObjectURL(source.src);
+  }
 }

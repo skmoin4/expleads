@@ -814,6 +814,25 @@ textarea {
   font-size: 0.75rem;
 }
 
+.qr-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 0 12px 10px;
+  color: var(--primary-2);
+  font-size: 0.8rem;
+}
+
+.qr-status svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.qr-status-none {
+  color: #92400e;
+}
+
 .photo-saved {
   display: flex;
   align-items: center;

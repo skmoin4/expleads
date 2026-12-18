@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { loadImage, renderCanvas } from '../lib/image.js';
+import { openPhoto, renderCanvas } from '../lib/image.js';
 import { readText } from '../lib/ocr.js';
 import { emptyFields, parseCardText } from '../lib/parseCard.js';
 import { parseQr } from '../lib/parseQr.js';
-import { decodeQrFromFile } from '../lib/qr.js';
+import { decodeQrFromImage } from '../lib/qr.js';
 import { mailLink, saveToContacts, telLink, timeAgo, websiteLink, whatsappLink } from '../lib/contact.js';
 import Icon from './Icon.jsx';
 import QrSummary from './QrSummary.jsx';
@@ -84,6 +84,7 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   const [init] = useState(() => initialState(draft, defaultEvent));
   const [fields, setFields] = useState(init.fields);
   const [qr, setQr] = useState(init.qr); // what the QR code said, shown in plain words
+  const [qrStatus, setQrStatus] = useState(''); // '', 'reading', 'none' or an error message for the photo's QR
   const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
   const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
   const [saving, setSaving] = useState(false);
@@ -109,7 +110,7 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     if (draft.file) handlePhoto(draft.file);
     return () => {
       aliveRef.current = false;
-      if (imgRef.current) URL.revokeObjectURL(imgRef.current.src);
+      imgRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -123,31 +124,42 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
 
   async function handlePhoto(file) {
     try {
-      const img = await loadImage(file);
-      if (imgRef.current) URL.revokeObjectURL(imgRef.current.src);
+      setOcr({ progress: 0.2, label: 'Opening photo…', busy: true });
+      const img = await openPhoto(file); // a canvas, at most 3200 px
+      if (!aliveRef.current) return;
       imgRef.current = img;
       rotationRef.current = 0;
-      // A badge or card may also carry a QR code: read it from the same photo while the text is read
-      readQrInPhoto(file);
+      // A badge or card may also carry a QR code. Read it first: it takes a second and is exact,
+      // and on a phone anything running at the same time (card reader, photo compression) slows it a lot.
+      setOcr({ progress: 0.5, label: 'Looking for a QR code…', busy: true });
+      await readQrInPhoto(img);
+      showPhoto();
       await readCard();
     } catch (err) {
-      toast(err.message, 'error');
+      if (!aliveRef.current) return;
+      setOcr(null);
+      toast(err.message || 'This photo could not be opened. Try taking it again.', 'error');
     }
   }
 
-  async function readQrInPhoto(file) {
+  async function readQrInPhoto(img) {
     let text;
+    setQrStatus('reading');
     try {
-      text = await decodeQrFromFile(file);
-    } catch {
+      text = await decodeQrFromImage(img);
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setQrStatus(/no qr code/i.test(err?.message) ? 'none' : `The QR reader failed: ${err?.message || err}`);
       // no QR code in this photo: forget the one from an earlier photo
-      if (aliveRef.current && rawRef.current.qr) {
+      if (rawRef.current.qr) {
         rawRef.current.qr = '';
         setQr((q) => (q?.fromPhoto ? null : q));
       }
       return;
     }
-    if (!aliveRef.current || !text || text === rawRef.current.qr) return;
+    if (!aliveRef.current) return;
+    setQrStatus('');
+    if (!text || text === rawRef.current.qr) return;
     rawRef.current.qr = text;
     const info = qrInfo(text, true);
     const fromQr = info.fields;
@@ -187,10 +199,14 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     return { parsed: parseCardText(text), text };
   }
 
+  /** The compressed copy of the photo that is shown and saved with the lead. */
+  function showPhoto() {
+    setPhoto(renderCanvas(imgRef.current, SAVED_PHOTO.side, rotationRef.current).toDataURL('image/jpeg', SAVED_PHOTO.quality));
+  }
+
   async function readCard() {
     const img = imgRef.current;
     const rotation = rotationRef.current;
-    setPhoto(renderCanvas(img, SAVED_PHOTO.side, rotation).toDataURL('image/jpeg', SAVED_PHOTO.quality));
     try {
       const { parsed, text } = await extract(img, rotation);
       if (!aliveRef.current) return;
@@ -222,6 +238,7 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   const rotate = () => {
     if (!imgRef.current) return;
     rotationRef.current = (rotationRef.current + 90) % 360;
+    showPhoto();
     readCard();
   };
 
@@ -331,6 +348,17 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
             <Icon name="image" size={16} /> Gallery
           </button>
         </div>
+        {qrStatus && (
+          <p className={`qr-status ${qrStatus === 'reading' ? '' : 'qr-status-none'}`}>
+            <Icon name="qr" size={14} />
+            {qrStatus === 'reading'
+              ? 'Looking for a QR code in the photo…'
+              : qrStatus === 'none'
+                ? 'No QR code found in this photo. To read a badge QR, use Scan QR Code on the home screen, or retake the photo closer.'
+                : qrStatus}
+          </p>
+        )}
+
         {imageSrc && !ocr && (
           <p className="photo-saved">
             <Icon name="image" size={14} />
