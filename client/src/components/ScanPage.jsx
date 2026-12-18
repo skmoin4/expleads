@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { warmUpOcr } from '../lib/ocr.js';
-import { decodeQrFromFile } from '../lib/qr.js';
+import { decodeQrFromFile, warmUpQr } from '../lib/qr.js';
 import Icon from './Icon.jsx';
 import LeadCard from './LeadCard.jsx';
 import QrScannerModal from './QrScannerModal.jsx';
@@ -18,8 +18,11 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
   const [recent, setRecent] = useState([]);
 
   useEffect(() => {
-    // Load the card reader in the background while the user is on this screen
-    const idle = setTimeout(warmUpOcr, 800);
+    // Load the card and QR readers in the background while the user is on this screen
+    const idle = setTimeout(() => {
+      warmUpOcr();
+      warmUpQr();
+    }, 800);
     return () => clearTimeout(idle);
   }, []);
 
@@ -42,7 +45,7 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
   const onQrPhoto = async (file) => {
     setDecoding(true);
     try {
-      onQr(await decodeQrFromFile(file, 'qr-file-reader'));
+      onQr(await decodeQrFromFile(file));
     } catch {
       toast('No QR code found. Take the photo closer and keep the QR code sharp.', 'error');
     } finally {
@@ -94,7 +97,6 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
       <input ref={cardCamera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickFile(e, onCard)} />
       <input ref={cardGallery} type="file" accept="image/*" hidden onChange={(e) => pickFile(e, onCard)} />
       <input ref={qrPhoto} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickFile(e, onQrPhoto)} />
-      <div id="qr-file-reader" style={{ display: 'none' }} />
 
       <details className="tips">
         <summary>Tips for a good scan</summary>

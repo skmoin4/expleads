@@ -94,7 +94,7 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   async function readQrInPhoto(file) {
     let text;
     try {
-      text = await decodeQrFromFile(file, 'qr-photo-reader');
+      text = await decodeQrFromFile(file);
     } catch {
       return; // no QR code in the photo: nothing to add
     }
@@ -263,7 +263,6 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
         </div>
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={pickFile} />
         <input ref={galleryInput} type="file" accept="image/*" hidden onChange={pickFile} />
-        <div id="qr-photo-reader" style={{ display: 'none' }} />
       </div>
 
       {isEdit && (

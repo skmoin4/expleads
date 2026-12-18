@@ -1,5 +1,5 @@
 // Reads the common QR code formats found on visiting cards and exhibition badges.
-import { emptyFields, parseCardText } from './parseCard.js';
+import { COMPANY, DESIGNATION, STRONG_COMPANY, emptyFields, looksLikeMobile, parseCardText, titleCase } from './parseCard.js';
 
 const append = (current, value) => [current, value].map((v) => (v || '').trim()).filter(Boolean).join(', ');
 
@@ -146,6 +146,54 @@ function flatten(obj, into = []) {
   return into;
 }
 
+const ONLY_EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+const ONLY_URL = /^(?:https?:\/\/|www\.)\S+$/i;
+const ONLY_PHONE = /^\+?[\d\s\-().]{8,20}$/;
+const ONLY_ID = /^(?=.*\d)[A-Za-z0-9\-_/#.]{4,30}$/;
+
+/**
+ * Badge systems often join the visitor's fields with "|", e.g.
+ * "PQR212984|SANTHOSH KUMAR CHEETIRALS|SRINIVASA ENTERPRISES|MD|= NOW()|".
+ * The order differs between organisers, so each value is recognised by what it looks like.
+ */
+function parseDelimited(t) {
+  if (/[\r\n]/.test(t)) return null;
+  const sep = ['|', '^', '~', '\t'].find((s) => t.split(s).filter((p) => p.trim()).length >= 3);
+  if (!sep) return null;
+  const out = emptyFields();
+  const ids = [];
+  const texts = [];
+  for (const part of t.split(sep).map((p) => p.trim())) {
+    // skip empty values and spreadsheet formulas left in by the badge system ("= NOW()")
+    if (!/[A-Za-z0-9]/.test(part) || part.startsWith('=') || /^(?:null|undefined|n\/?a|nil|none)$/i.test(part)) continue;
+    if (ONLY_EMAIL.test(part)) out.email = append(out.email, part.toLowerCase());
+    else if (ONLY_URL.test(part)) {
+      if (/linkedin\.com/i.test(part)) out.linkedin = part;
+      else out.website = out.website || part;
+    } else if (ONLY_PHONE.test(part) && part.replace(/\D/g, '').length >= 8) {
+      if (looksLikeMobile(part)) out.mobile = append(out.mobile, part);
+      else out.phone = append(out.phone, part);
+    } else if (ONLY_ID.test(part)) ids.push(part);
+    else texts.push(part);
+  }
+
+  const leftovers = [];
+  for (const part of texts) {
+    const short = part.split(/\s+/).length <= 5;
+    if (STRONG_COMPANY.test(part) && !out.company) out.company = part;
+    else if (DESIGNATION.test(part) && short && !out.designation) out.designation = part;
+    else if (COMPANY.test(part) && !out.company) out.company = part;
+    else leftovers.push(part);
+  }
+  // The person's name usually comes first, then the company
+  if (leftovers.length) out.name = leftovers.shift();
+  if (!out.company && leftovers.length) out.company = leftovers.shift();
+  if (out.name === out.name.toUpperCase()) out.name = titleCase(out.name);
+  if (ids.length) out.notes = `Badge ID: ${ids.join(', ')}`;
+
+  return out.name || out.company || out.email || out.mobile || out.phone ? out : null;
+}
+
 /** Returns { fields, note } where note explains anything the user should know. */
 export function parseQr(text) {
   const t = String(text || '').trim();
@@ -179,6 +227,9 @@ export function parseQr(text) {
     .map((m) => [m[1], m[2]]);
   const fromLabels = labelled.length >= 2 && parseKeyValues(labelled);
   if (fromLabels) return { fields: fromLabels };
+
+  const delimited = parseDelimited(t);
+  if (delimited) return { fields: delimited };
 
   if (/^[A-Za-z0-9\-_]{4,40}$/.test(t)) {
     return {

@@ -1,44 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
+import { decodeQrFromImageData } from '../lib/qr.js';
+
+// Badge QR codes are small and dense, so ask for a sharp camera picture and read the middle of it
+const CAMERA = { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } };
+const SCAN_EVERY_MS = 200;
 
 export default function QrScannerModal({ onResult, onUsePhoto, onClose }) {
+  const videoRef = useRef(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    let scanner = null;
-    let finished = false;
-    let cancelled = false;
+    let stream = null;
+    let timer = null;
+    let stopped = false;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const stop = () => {
+      stopped = true;
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+
+    async function scanFrame() {
+      if (stopped) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && video.videoWidth) {
+        // The square in the middle of the picture (where the guide box is)
+        const side = Math.floor(Math.min(video.videoWidth, video.videoHeight) * 0.85);
+        canvas.width = side;
+        canvas.height = side;
+        ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, side, side);
+        try {
+          const text = await decodeQrFromImageData(ctx.getImageData(0, 0, side, side));
+          if (text && !stopped) {
+            stop();
+            navigator.vibrate?.(80);
+            onResult(text);
+            return;
+          }
+        } catch {
+          // reader still loading or a bad frame: try the next one
+        }
+      }
+      timer = setTimeout(scanFrame, SCAN_EVERY_MS);
+    }
 
     (async () => {
-      const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-      if (cancelled) return;
-      scanner = new Html5Qrcode('qr-live-reader', {
-        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-        verbose: false,
-      });
       try {
-        await scanner.start(
-          { facingMode: 'environment' },
-          {
-            fps: 10,
-            qrbox: (w, h) => {
-              const size = Math.floor(Math.min(w, h) * 0.7);
-              return { width: size, height: size };
-            },
-          },
-          (text) => {
-            if (finished) return;
-            finished = true;
-            navigator.vibrate?.(80);
-            scanner.stop().catch(() => {}).finally(() => onResult(text));
-          },
-          () => {} // called for every frame without a QR code
-        );
-        if (cancelled) scanner.stop().catch(() => {});
+        stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA, audio: false });
+        if (stopped) return stop();
+        const video = videoRef.current;
+        video.srcObject = stream;
+        await video.play();
+        scanFrame();
       } catch (err) {
-        if (!cancelled) {
+        if (!stopped) {
           setError(
-            /permission|notallowed/i.test(String(err))
+            /permission|notallowed/i.test(String(err?.name || err))
               ? 'Camera permission was denied. Allow the camera in your browser settings, or take a photo instead.'
               : 'The camera could not be started. Take a photo of the QR code instead.'
           );
@@ -46,10 +66,7 @@ export default function QrScannerModal({ onResult, onUsePhoto, onClose }) {
       }
     })();
 
-    return () => {
-      cancelled = true;
-      if (scanner?.isScanning && !finished) scanner.stop().catch(() => {});
-    };
+    return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -62,8 +79,15 @@ export default function QrScannerModal({ onResult, onUsePhoto, onClose }) {
             <Icon name="close" />
           </button>
         </div>
-        <div id="qr-live-reader" className="qr-reader" />
-        {error ? <p className="error">{error}</p> : <p className="muted center">Point the camera at the QR code</p>}
+        <div className="qr-reader">
+          <video ref={videoRef} muted playsInline />
+          <div className="qr-guide" aria-hidden="true" />
+        </div>
+        {error ? (
+          <p className="error">{error}</p>
+        ) : (
+          <p className="muted center">Hold the QR code inside the box. Move closer if it does not read.</p>
+        )}
         <button className="btn btn-light btn-block" onClick={onUsePhoto}>
           <Icon name="camera" size={18} /> Take a photo instead
         </button>

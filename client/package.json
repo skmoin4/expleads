@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
-    "html5-qrcode": "^2.3.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tesseract.js": "^7.0.0"
+    "tesseract.js": "^7.0.0",
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@vitejs/plugin-basic-ssl": "^2.3.0",

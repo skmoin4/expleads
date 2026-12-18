@@ -6,7 +6,7 @@ Mobile web app for exhibitions: take a photo of a visitor's visiting card or sca
   - **AI reader** (when `ANTHROPIC_API_KEY` is set on the server): Claude reads the photo. Handles badges, logos, angled or busy photos; skips the event's own details on a badge.
   - **Free reader** (no key): OCR in the phone's browser (Tesseract.js) with badge-aware parsing. Works best on a clear, close photo.
   - A QR code in the same photo is read too, and its details are added.
-- **QR code**: vCard, MECARD, BIZCARD, badge QR (JSON or `Name: …` lines), `tel:` / `mailto:` / website links. Many exhibition badges only carry a registration ID in the QR; the app says so and the printed name/company are read from the photo instead.
+- **QR code**: vCard, MECARD, BIZCARD, badge QR (JSON, `Name: …` lines, or fields joined with `|` such as `PQR212984|NAME|COMPANY|MD`), `tel:` / `mailto:` / website links. Many exhibition badges only carry a registration ID in the QR; the app says so and the printed name/company are read from the photo instead.
 - Every result opens in an editable form before saving. The card photo is stored with the lead.
 - Hot / Warm / Cold interest, follow-up status, quick notes, exhibition name, who captured it
 - Duplicate warning (same email or same phone number, in any format)
@@ -22,7 +22,7 @@ Mobile web app for exhibitions: take a photo of a visitor's visiting card or sca
 | API | Node + Express 5, JWT in an httpOnly cookie |
 | Frontend | React 19 + Vite |
 | Card reading | tesseract.js (runs in the browser) |
-| QR | html5-qrcode |
+| QR | zxing-wasm (ZXing-C++), reads small dense badge QR codes; the decoder is bundled, no internet needed |
 
 ## Setup
 
@@ -88,7 +88,7 @@ client/
   src/lib/parseCard.js        card text → fields
   src/lib/parseQr.js          QR formats → fields
   src/lib/ocr.js              tesseract worker (free reader)
-  src/lib/qr.js               QR code from a photo
+  src/lib/qr.js               QR code from a photo or a camera frame (ZXing-C++ WebAssembly)
   src/components/             Scan, LeadForm, Leads, Settings, QR scanner
 ```
 

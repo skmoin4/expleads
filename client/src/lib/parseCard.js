@@ -13,9 +13,9 @@ const PHONE = /(?:\+|\b00)?\(?\d[\d\s\-().]{6,}\d/g;
 // "Mob:", "Tel.", "E-mail -" written in front of a number, email or website
 const LABEL = /\b(?:tel|telephone|ph|phone|mob|mobile|cell|fax|email|e-mail|mail|web|website|whatsapp|wa|off|office|direct|board|hp|m|t|f|e|w|p|o)\s*[:.\-]*\s*(?=[+(\d]|[A-Za-z0-9._%+-]+\s?@|www\.|https?:)/gi;
 
-const STRONG_COMPANY = /\b(?:pvt|private|ltd|limited|llp|llc|inc|corp|corporation|gmbh|fze|fzco|fzc|plc|w\.?l\.?l)\b/i;
-const COMPANY = /\b(?:company|co\.|technologies|technology|tech|solutions|systems|industries|industry|enterprises?|group|services|consultants|consultancy|consulting|international|global|engineering|engineers|infra|infrastructure|associates|traders|trading|exports?|imports?|labs?|studios?|agency|foundation|pharma|pharmaceuticals?|motors|builders|developers|constructions?|projects|ventures|holdings|logistics|software|networks|media|hospital|clinic|bank|institute|university|college|establishment|tours|travels?|hotels?|realty|estates|chemicals|textiles|foods|electricals?|automation|design|interiors|architects)\b/i;
-const DESIGNATION = /\b(?:ceo|cto|cfo|coo|cmo|cio|founder|co-founder|cofounder|director|manager|mgr|head|lead|engineer|executive|exec|officer|president|vice|vp|avp|svp|partner|proprietor|owner|chairman|chairperson|consultant|architect|designer|developer|analyst|specialist|coordinator|supervisor|associate|assistant|advisor|adviser|representative|sales|marketing|business development|bdm|bde|gm|agm|dgm|md|principal|incharge|in-charge|administrator|admin|accountant|technician|trainee|intern|secretary|managing|hr|purchase|procurement|operations|chief|leader|team lead)\b/i;
+export const STRONG_COMPANY = /\b(?:pvt|private|ltd|limited|llp|llc|inc|corp|corporation|gmbh|fze|fzco|fzc|plc|w\.?l\.?l)\b/i;
+export const COMPANY = /\b(?:company|co\.|technologies|technology|tech|solutions|systems|industries|industry|enterprises?|group|services|consultants|consultancy|consulting|international|global|engineering|engineers|infra|infrastructure|associates|traders|trading|exports?|imports?|labs?|studios?|agency|foundation|pharma|pharmaceuticals?|motors|builders|developers|constructions?|projects|ventures|holdings|logistics|software|networks|media|hospital|clinic|bank|institute|university|college|establishment|tours|travels?|hotels?|realty|estates|chemicals|textiles|foods|electricals?|automation|design|interiors|architects)\b/i;
+export const DESIGNATION = /\b(?:ceo|cto|cfo|coo|cmo|cio|founder|co-founder|cofounder|director|manager|mgr|head|lead|engineer|executive|exec|officer|president|vice|vp|avp|svp|partner|proprietor|owner|chairman|chairperson|consultant|architect|designer|developer|analyst|specialist|coordinator|supervisor|associate|assistant|advisor|adviser|representative|sales|marketing|business development|bdm|bde|gm|agm|dgm|md|principal|incharge|in-charge|administrator|admin|accountant|technician|trainee|intern|secretary|managing|hr|purchase|procurement|operations|chief|leader|team lead)\b/i;
 const ADDRESS = /\b(?:road|rd|street|lane|marg|nagar|floor|flr|bldg|building|tower|plot|sector|near|opp|behind|park|estate|complex|chowk|society|apartments?|block|phase|po box|p\.?\s?o\.?\s?box|suite|avenue|ave|highway|hwy|colony|village|taluka|dist|district|midc|industrial|gala|shop no|office no|unit no|wing|bazar|bazaar|market|mumbai|delhi|new delhi|pune|bangalore|bengaluru|chennai|hyderabad|kolkata|ahmedabad|surat|jaipur|lucknow|thane|navi mumbai|noida|gurgaon|gurugram|nagpur|indore|nashik|maharashtra|gujarat|karnataka|india|dubai|abu dhabi|sharjah|riyadh|jeddah|makkah|mecca|madinah|medina|dammam|doha|muscat|uae|saudi|ksa)\b|\b\d{3}\s?\d{3}\b/i;
 const MOBILE_LABEL = /\b(?:m|mob|mobile|cell|whatsapp|wa|hp)\b/i;
 const PHONE_LABEL = /\b(?:t|tel|telephone|ph|phone|o|off|office|landline|board|direct)\b/i;
@@ -24,6 +24,8 @@ const FREE_MAIL = /^(?:gmail|yahoo|ymail|hotmail|outlook|live|rediffmail|rediff|
 // Exhibition badges: words that belong to the event, not to the visitor
 const BADGE = /\b(?:visitor|visitors|delegate|delegates|exhibitor|exhibitors|trade visitor|business visitor)\b/i;
 const EVENT_WORDS = /\b(?:visitor|visitors|delegate|delegates|exhibitor|exhibitors|expo|exposition|exhibition|edition|organi[sz]er|organi[sz]ed|sponsor|sponsors|sponsored|partner|partners|badge|entry|pass|hall|stall|booth|conference|summit|congress|fair|venue|centre|center|working for health|technology partner|media partner|powered by|www)\b/i;
+// Words that only an event prints; two or more lines with them means a badge even if "VISITOR" was not read
+const EVENT_STRONG = /\b(?:expo|exposition|exhibition|edition|organi[sz]er|organi[sz]ed by|sponsor|sponsors|technology partner|media partner|conference|summit|congress)\b/i;
 const DATE_OR_VENUE = /\b(?:20\d\d|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|centre|center|venue|exhibition)\b/i;
 
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
@@ -72,7 +74,7 @@ function nameScore(line) {
   return score;
 }
 
-function titleCase(s) {
+export function titleCase(s) {
   return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
@@ -85,7 +87,7 @@ function splitNumbers(raw) {
   return [];
 }
 
-function looksLikeMobile(number) {
+export function looksLikeMobile(number) {
   let d = number.replace(/\D/g, '');
   if (d.startsWith('00')) d = d.slice(2);
   if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
@@ -163,7 +165,7 @@ export function parseCardText(text) {
 
   // Exhibition badge: the visitor's name and company are printed below the event's dates and venue,
   // and the website / address on the badge belong to the event, not the visitor.
-  const isBadge = has(BADGE, all);
+  const isBadge = has(BADGE, all) || lines.filter((l) => has(EVENT_STRONG, l)).length >= 2;
   let start = 0;
   if (isBadge) {
     textLines.forEach((line, i) => {
