@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
-import Icon from './Icon.jsx';
+import logo from '../assets/morph-logo.png';
 
 const NAME_KEY = 'expo.staffName';
 
@@ -27,12 +27,12 @@ export default function Login({ onLogin }) {
 
   return (
     <div className="login">
+      <div className="login-brand">
+        <img src={logo} alt="Morph" className="login-logo" />
+      </div>
       <form className="login-box" onSubmit={submit}>
-        <div className="login-logo">
-          <Icon name="card" size={34} />
-        </div>
         <h1>Expo Lead Scanner</h1>
-        <p className="muted">Scan visiting cards and QR codes at the exhibition</p>
+        <p className="muted">Scan visiting cards and badge QR codes at the exhibition.</p>
 
         <label>
           Your name
@@ -55,10 +55,11 @@ export default function Login({ onLogin }) {
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button className="btn btn-primary btn-block" disabled={busy}>
+        <button className="btn btn-primary btn-block btn-lg" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <p className="login-foot">Ask your team lead for the team password.</p>
     </div>
   );
 }

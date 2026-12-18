@@ -53,58 +53,59 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
 
   return (
     <div className="page">
+      <div className="scan-actions">
+        <button className="hero-scan" onClick={() => cardCamera.current.click()}>
+          <span className="hero-icon">
+            <Icon name="camera" size={30} />
+          </span>
+          <span className="hero-text">
+            <span className="hero-title">Scan Visiting Card</span>
+            <span className="hero-sub">Card or badge photo. Details and QR code are read automatically.</span>
+          </span>
+        </button>
+
+        <div className="quick-grid">
+          <button className="quick" onClick={scanQr} disabled={decoding}>
+            <span className="quick-icon">
+              <Icon name="qr" size={22} />
+            </span>
+            <span>{decoding ? 'Reading…' : 'Scan QR'}</span>
+          </button>
+          <button className="quick" onClick={() => cardGallery.current.click()}>
+            <span className="quick-icon">
+              <Icon name="image" size={22} />
+            </span>
+            <span>From gallery</span>
+          </button>
+          <button className="quick" onClick={onManual}>
+            <span className="quick-icon">
+              <Icon name="edit" size={22} />
+            </span>
+            <span>Type manually</span>
+          </button>
+        </div>
+      </div>
+
       {stats && (
-        <div className="stat-row">
-          <div className="stat">
+        <div className="stats-card">
+          <div className="stats-item">
             <strong>{stats.today}</strong>
             <span>Today</span>
           </div>
-          <div className="stat">
+          <div className="stats-item">
             <strong>{stats.total}</strong>
             <span>Total leads</span>
           </div>
-          <div className="stat hot">
+          <div className="stats-item stats-hot">
             <strong>{stats.hot}</strong>
-            <span>Hot</span>
+            <span>Hot leads</span>
           </div>
         </div>
       )}
 
-      <div className="scan-actions">
-        <button className="scan-btn scan-btn-primary" onClick={() => cardCamera.current.click()}>
-          <Icon name="card" size={40} />
-          <span className="scan-title">Scan Visiting Card</span>
-          <span className="scan-sub">Take a photo, details fill in automatically</span>
-        </button>
-        <button className="scan-btn" onClick={scanQr} disabled={decoding}>
-          <Icon name="qr" size={40} />
-          <span className="scan-title">{decoding ? 'Reading QR…' : 'Scan QR Code'}</span>
-          <span className="scan-sub">vCard, badge or contact QR</span>
-        </button>
-      </div>
-
-      <div className="link-row">
-        <button className="btn btn-light" onClick={() => cardGallery.current.click()}>
-          <Icon name="image" size={18} /> Card from gallery
-        </button>
-        <button className="btn btn-light" onClick={onManual}>
-          <Icon name="edit" size={18} /> Type manually
-        </button>
-      </div>
-
       <input ref={cardCamera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickFile(e, onCard)} />
       <input ref={cardGallery} type="file" accept="image/*" hidden onChange={(e) => pickFile(e, onCard)} />
       <input ref={qrPhoto} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickFile(e, onQrPhoto)} />
-
-      <details className="tips">
-        <summary>Tips for a good scan</summary>
-        <ul>
-          <li>Keep the card flat on a plain, dark surface with good light.</li>
-          <li>Fill the photo with the card and keep the text upright.</li>
-          <li>Avoid shine and shadows. Tap <b>Rotate</b> if the card was sideways.</li>
-          <li>Always check the details before saving.</li>
-        </ul>
-      </details>
 
       {recent.length > 0 && (
         <section>
@@ -121,6 +122,19 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
           </div>
         </section>
       )}
+
+      <details className="tips">
+        <summary>
+          <Icon name="card" size={18} /> Tips for a good scan
+        </summary>
+        <ul>
+          <li>Keep the card flat on a plain, dark surface with good light.</li>
+          <li>Fill the photo with the card and keep the text upright.</li>
+          <li>Avoid shine and shadows. Tap <b>Rotate</b> if the card was sideways.</li>
+          <li>Badge QR not read from the photo? Use <b>Scan QR</b> and hold the phone close to the QR code.</li>
+          <li>Always check the details before saving.</li>
+        </ul>
+      </details>
 
       {qrOpen && (
         <QrScannerModal

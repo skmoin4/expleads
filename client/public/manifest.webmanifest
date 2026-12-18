@@ -1,9 +1,16 @@
 {
-  "name": "Expo Lead Scanner",
-  "short_name": "Expo Leads",
+  "name": "Morph Expo Leads",
+  "short_name": "Morph Leads",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f1f5f9",
-  "theme_color": "#1e3a8a",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "background_color": "#f4f7fa",
+  "theme_color": "#0068a0",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

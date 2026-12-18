@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.js';
+import logo from './assets/morph-logo.png';
 import Icon from './components/Icon.jsx';
 import Login from './components/Login.jsx';
 import ScanPage from './components/ScanPage.jsx';
@@ -38,11 +39,6 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-
-  // Does the server read cards with AI? (it does when ANTHROPIC_API_KEY is set)
-  useEffect(() => {
-    if (user) api.scanStatus().then((r) => setAiEnabled(r.ai)).catch(() => setAiEnabled(false));
-  }, [user]);
 
   // Does the server read cards with AI? (it does when ANTHROPIC_API_KEY is set)
   useEffect(() => {
@@ -93,21 +89,31 @@ export default function App() {
     setUser(null);
   };
 
-  if (user === undefined) return <div className="splash">Loading…</div>;
+  if (user === undefined) {
+    return (
+      <div className="splash">
+        <img src={logo} alt="Morph" className="splash-logo" />
+        <span>Loading…</span>
+      </div>
+    );
+  }
   if (!user) return <Login onLogin={setUser} />;
 
   return (
     <div className="app">
       {view !== 'form' && (
         <header className="topbar">
-          <div>
-            <h1>Expo Lead Scanner</h1>
-            <button className="event-chip" onClick={() => go('settings')}>
-              <Icon name="pin" size={13} />
-              {event || 'Set exhibition name'}
-            </button>
+          <div className="topbar-row">
+            <img src={logo} alt="Morph" className="topbar-logo" />
+            <span className="staff" title={`Signed in as ${user.staffName}`}>
+              <span className="staff-avatar">{(user.staffName || '?').trim().charAt(0).toUpperCase()}</span>
+              {user.staffName}
+            </span>
           </div>
-          <span className="staff">{user.staffName}</span>
+          <button className={`event-chip ${event ? '' : 'event-chip-empty'}`} onClick={() => go('settings')}>
+            <Icon name="pin" size={14} />
+            <span>{event || 'Set the exhibition name'}</span>
+          </button>
         </header>
       )}
 
@@ -158,8 +164,10 @@ export default function App() {
             ['leads', 'users', 'Leads'],
             ['settings', 'settings', 'Settings'],
           ].map(([v, icon, label]) => (
-            <button key={v} className={view === v ? 'active' : ''} onClick={() => go(v)}>
-              <Icon name={icon} size={22} />
+            <button key={v} className={view === v ? 'active' : ''} onClick={() => go(v)} aria-current={view === v ? 'page' : undefined}>
+              <span className="nav-icon">
+                <Icon name={icon} size={22} />
+              </span>
               <span>{label}</span>
             </button>
           ))}

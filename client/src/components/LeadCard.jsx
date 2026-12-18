@@ -35,25 +35,25 @@ export default function LeadCard({ lead, onOpen, compact = false }) {
         <div className="lead-actions" onClick={stop}>
           {number && (
             <a className="action" href={telLink(number)}>
-              <Icon name="phone" size={18} />
+              <Icon name="phone" size={16} />
               Call
             </a>
           )}
           {number && (
             <a className="action action-wa" href={whatsappLink(number)} target="_blank" rel="noreferrer">
-              <Icon name="chat" size={18} />
+              <Icon name="chat" size={16} />
               WhatsApp
             </a>
           )}
           {lead.email && (
             <a className="action" href={mailLink(lead.email)}>
-              <Icon name="mail" size={18} />
+              <Icon name="mail" size={16} />
               Email
             </a>
           )}
-          <button className="action" onClick={() => saveToContacts(lead)}>
-            <Icon name="userPlus" size={18} />
-            Contact
+          <button className="action" onClick={() => saveToContacts(lead)} aria-label="Save to phone contacts">
+            <Icon name="userPlus" size={16} />
+            Save
           </button>
         </div>
       )}
