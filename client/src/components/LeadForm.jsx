@@ -4,9 +4,10 @@ import { openPhoto, renderCanvas } from '../lib/image.js';
 import { readText } from '../lib/ocr.js';
 import { emptyFields, parseCardText } from '../lib/parseCard.js';
 import { parseQr } from '../lib/parseQr.js';
-import { decodeQrFromImage } from '../lib/qr.js';
+import { decodeQrFromImage, liveCameraAvailable } from '../lib/qr.js';
 import { mailLink, saveToContacts, telLink, timeAgo, websiteLink, whatsappLink } from '../lib/contact.js';
 import Icon from './Icon.jsx';
+import QrScannerModal from './QrScannerModal.jsx';
 import QrSummary from './QrSummary.jsx';
 
 const TEXT_FIELDS = [
@@ -85,6 +86,7 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   const [fields, setFields] = useState(init.fields);
   const [qr, setQr] = useState(init.qr); // what the QR code said, shown in plain words
   const [qrStatus, setQrStatus] = useState(''); // '', 'reading', 'none' or an error message for the photo's QR
+  const [liveQr, setLiveQr] = useState(false); // live camera QR scanner open over the form
   const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
   const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
   const [saving, setSaving] = useState(false);
@@ -159,9 +161,14 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     }
     if (!aliveRef.current) return;
     setQrStatus('');
+    applyQrText(text, true);
+  }
+
+  /** Puts what a QR code says into the form (from the photo, or from the live camera scanner). */
+  function applyQrText(text, fromPhoto) {
     if (!text || text === rawRef.current.qr) return;
     rawRef.current.qr = text;
-    const info = qrInfo(text, true);
+    const info = qrInfo(text, fromPhoto);
     const fromQr = info.fields;
     setQr(info);
     // The QR box appears above the photo: bring it into view, unless the user is typing in a field
@@ -354,9 +361,18 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
             {qrStatus === 'reading'
               ? 'Looking for a QR code in the photo…'
               : qrStatus === 'none'
-                ? 'No QR code found in this photo. To read a badge QR, use Scan QR Code on the home screen, or retake the photo closer.'
+                ? liveCameraAvailable()
+                  ? 'No QR code found in this photo. If the badge has a QR code, scan it with the camera:'
+                  : 'No QR code found in this photo. If the badge has a QR code, retake the photo closer, with the QR code sharp.'
                 : qrStatus}
           </p>
+        )}
+        {qrStatus && qrStatus !== 'reading' && liveCameraAvailable() && (
+          <div className="qr-status-action">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setLiveQr(true)}>
+              <Icon name="qr" size={16} /> Scan the QR code with the camera
+            </button>
+          </div>
         )}
 
         {imageSrc && !ocr && (
@@ -508,6 +524,21 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
           </button>
         </div>
       </form>
+
+      {liveQr && (
+        <QrScannerModal
+          onResult={(text) => {
+            setLiveQr(false);
+            setQrStatus('');
+            applyQrText(text, false);
+          }}
+          onUsePhoto={() => {
+            setLiveQr(false);
+            cameraInput.current.click();
+          }}
+          onClose={() => setLiveQr(false)}
+        />
+      )}
 
       {viewPhoto && imageSrc && (
         <div className="photo-viewer" role="dialog" aria-label="Card photo">

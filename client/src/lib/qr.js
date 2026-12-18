@@ -31,6 +31,9 @@ function getReader() {
   return readerPromise;
 }
 
+/** The live camera needs HTTPS (or localhost) and a browser that allows it. */
+export const liveCameraAvailable = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+
 /** Loads the QR reader ahead of time so the first scan is quick. */
 export function warmUpQr() {
   getReader().catch(() => {});

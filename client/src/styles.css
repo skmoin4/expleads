@@ -833,6 +833,14 @@ textarea {
   color: #92400e;
 }
 
+.qr-status-action {
+  padding: 0 12px 12px;
+}
+
+.qr-status-action .btn {
+  width: 100%;
+}
+
 .photo-saved {
   display: flex;
   align-items: center;

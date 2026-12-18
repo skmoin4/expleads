@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { warmUpOcr } from '../lib/ocr.js';
-import { decodeQrFromFile, warmUpQr } from '../lib/qr.js';
+import { decodeQrFromFile, liveCameraAvailable, warmUpQr } from '../lib/qr.js';
 import Icon from './Icon.jsx';
 import LeadCard from './LeadCard.jsx';
 import QrScannerModal from './QrScannerModal.jsx';
-
-const liveCameraAvailable = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
 
 export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLead, onSeeAll, toast }) {
   const cardCamera = useRef(null);
