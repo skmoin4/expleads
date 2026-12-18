@@ -684,6 +684,8 @@ textarea {
   flex-direction: column;
   gap: 14px;
   padding-bottom: calc(84px + var(--safe-bottom));
+  /* when the QR box is added above the photo, don't let the browser scroll past it */
+  overflow-anchor: none;
 }
 
 .form-head {

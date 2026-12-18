@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { loadImage, renderCanvas } from '../lib/image.js';
 import { readText } from '../lib/ocr.js';
@@ -99,6 +99,11 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
   const cameraInput = useRef(null);
   const galleryInput = useRef(null);
 
+  // Open the form at the top, not at the place the previous screen was scrolled to
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   useEffect(() => {
     aliveRef.current = true;
     if (draft.file) handlePhoto(draft.file);
@@ -147,6 +152,9 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     const info = qrInfo(text, true);
     const fromQr = info.fields;
     setQr(info);
+    // The QR box appears above the photo: bring it into view, unless the user is typing in a field
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (!typing) window.scrollTo({ top: 0, behavior: 'smooth' });
     // QR data is exact, so it wins over text read from the photo; the user's own typing is kept
     setFields((f) => {
       const next = { ...f, rawText: rawText() };
