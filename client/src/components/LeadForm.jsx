@@ -1,0 +1,343 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { loadImage, prepareForOcr, renderCanvas } from '../lib/image.js';
+import { readText } from '../lib/ocr.js';
+import { emptyFields, parseCardText } from '../lib/parseCard.js';
+import { parseQr } from '../lib/parseQr.js';
+import { mailLink, saveToContacts, telLink, timeAgo, websiteLink, whatsappLink } from '../lib/contact.js';
+import Icon from './Icon.jsx';
+
+const TEXT_FIELDS = [
+  ['name', 'Name', { autoCapitalize: 'words' }],
+  ['designation', 'Designation', { autoCapitalize: 'words' }],
+  ['company', 'Company', { autoCapitalize: 'words' }],
+  ['mobile', 'Mobile', { inputMode: 'tel' }],
+  ['phone', 'Phone / Office', { inputMode: 'tel' }],
+  ['email', 'Email', { inputMode: 'email', autoCapitalize: 'none' }],
+  ['website', 'Website', { inputMode: 'url', autoCapitalize: 'none' }],
+  ['linkedin', 'LinkedIn', { inputMode: 'url', autoCapitalize: 'none' }],
+];
+const INTEREST = [
+  ['hot', 'Hot'],
+  ['warm', 'Warm'],
+  ['cold', 'Cold'],
+];
+const STATUS = [
+  ['new', 'New'],
+  ['contacted', 'Contacted'],
+  ['meeting', 'Meeting fixed'],
+  ['won', 'Won / Order'],
+  ['lost', 'Not interested'],
+];
+const QUICK_NOTES = ['Send quotation', 'Send brochure', 'Call back', 'Wants demo', 'Price enquiry', 'Meeting fixed'];
+
+function initialState(draft, defaultEvent) {
+  const base = { ...emptyFields(), interest: 'warm', status: 'new', notes: '', event: defaultEvent, rawText: '' };
+  if (draft.lead) return { fields: { ...base, ...draft.lead }, note: '' };
+  if (draft.qrText) {
+    const { fields, note } = parseQr(draft.qrText);
+    return { fields: { ...base, ...fields, source: 'qr', rawText: draft.qrText }, note: note || '' };
+  }
+  return { fields: { ...base, source: draft.source || 'manual' }, note: '' };
+}
+
+export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCancel, toast }) {
+  const isEdit = Boolean(draft.lead?.id);
+  const [init] = useState(() => initialState(draft, defaultEvent));
+  const [fields, setFields] = useState(init.fields);
+  const [note] = useState(init.note);
+  const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
+  const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
+  const [saving, setSaving] = useState(false);
+
+  const imgRef = useRef(null);
+  const rotationRef = useRef(0);
+  const lastOcrRef = useRef(emptyFields());
+  const baseRawRef = useRef(init.fields.rawText || '');
+  const aliveRef = useRef(true);
+  const cameraInput = useRef(null);
+  const galleryInput = useRef(null);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    if (draft.file) handlePhoto(draft.file);
+    return () => {
+      aliveRef.current = false;
+      if (imgRef.current) URL.revokeObjectURL(imgRef.current.src);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const set = (key, value) => setFields((f) => ({ ...f, [key]: value }));
+
+  async function handlePhoto(file) {
+    try {
+      const img = await loadImage(file);
+      if (imgRef.current) URL.revokeObjectURL(imgRef.current.src);
+      imgRef.current = img;
+      rotationRef.current = 0;
+      await runOcr();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  async function runOcr() {
+    const img = imgRef.current;
+    const rotation = rotationRef.current;
+    setPhoto(renderCanvas(img, 1600, rotation).toDataURL('image/jpeg', 0.82));
+    setOcr({ progress: 0, label: 'Preparing photo…' });
+    try {
+      const canvas = prepareForOcr(renderCanvas(img, 2000, rotation, 2));
+      const text = await readText(canvas, (progress, label) => aliveRef.current && setOcr({ progress, label }));
+      if (!aliveRef.current) return;
+
+      const parsed = parseCardText(text);
+      const previous = lastOcrRef.current;
+      lastOcrRef.current = parsed;
+      // Fill empty fields and replace what the last read filled in, but never overwrite the user's typing
+      setFields((f) => {
+        const next = { ...f };
+        for (const key of Object.keys(parsed)) {
+          const untouched = !f[key] || f[key] === previous[key];
+          if (untouched) next[key] = parsed[key] || (f[key] === previous[key] ? '' : f[key]);
+        }
+        next.rawText = [baseRawRef.current, text.trim()].filter(Boolean).join('\n---\n');
+        return next;
+      });
+
+      const found = Object.values(parsed).filter(Boolean).length;
+      if (!found) toast('Could not read this card. Try Rotate, or retake the photo in better light.', 'error');
+      else toast(`Found ${found} details. Please check them before saving.`);
+    } catch (err) {
+      if (aliveRef.current) toast(`Card reader failed: ${err.message || err}`, 'error');
+    } finally {
+      if (aliveRef.current) setOcr(null);
+    }
+  }
+
+  const rotate = () => {
+    if (!imgRef.current) return;
+    rotationRef.current = (rotationRef.current + 90) % 360;
+    runOcr();
+  };
+
+  const pickFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) handlePhoto(file);
+  };
+
+  const addNote = (text) => {
+    setFields((f) => ({ ...f, notes: f.notes ? `${f.notes.replace(/\s+$/, '')}, ${text}` : text }));
+  };
+
+  async function save(force = false) {
+    setSaving(true);
+    const payload = { ...fields, ...(photo ? { image: photo } : {}), ...(force ? { force: true } : {}) };
+    try {
+      const { lead } = isEdit ? await api.updateLead(draft.lead.id, payload) : await api.createLead(payload);
+      onSaved(lead, isEdit);
+    } catch (err) {
+      const dup = err.data?.duplicate;
+      if (err.status === 409 && dup) {
+        const who = dup.name || dup.company || 'This visitor';
+        const by = dup.capturedBy ? ` by ${dup.capturedBy}` : '';
+        if (window.confirm(`${who} is already saved${by} (${timeAgo(dup.createdAt)}).\n\nSave again anyway?`)) {
+          await save(true);
+        }
+      } else {
+        toast(err.message, 'error');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const remove = async () => {
+    if (!window.confirm(`Delete ${fields.name || fields.company || 'this lead'}? This cannot be undone.`)) return;
+    try {
+      await api.deleteLead(draft.lead.id);
+      onDeleted();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const imageSrc = photo || (isEdit && draft.lead.hasImage ? api.imageUrl(draft.lead) : null);
+  const number = fields.mobile || fields.phone;
+  const title = isEdit ? 'Edit Lead' : { card: 'Visiting Card', qr: 'QR Code', manual: 'New Lead' }[fields.source] || 'New Lead';
+
+  return (
+    <div className="form-page">
+      <header className="form-head">
+        <button className="icon-btn" onClick={onCancel} aria-label="Back">
+          <Icon name="back" />
+        </button>
+        <h1>{title}</h1>
+        {isEdit && (
+          <button className="icon-btn danger" onClick={remove} aria-label="Delete lead">
+            <Icon name="trash" />
+          </button>
+        )}
+      </header>
+
+      {note && <div className="notice">{note}</div>}
+
+      <div className="photo-box">
+        {imageSrc ? (
+          <img src={imageSrc} alt="Visiting card" className="card-photo" />
+        ) : (
+          <div className="photo-empty">No card photo</div>
+        )}
+        {ocr && (
+          <div className="ocr-overlay">
+            <div className="ocr-label">{ocr.label}</div>
+            <div className="progress">
+              <div style={{ width: `${Math.max(5, Math.round(ocr.progress * 100))}%` }} />
+            </div>
+          </div>
+        )}
+        <div className="photo-tools">
+          {imgRef.current && (
+            <button className="btn btn-light btn-sm" onClick={rotate} disabled={!!ocr}>
+              <Icon name="rotate" size={16} /> Rotate
+            </button>
+          )}
+          <button className="btn btn-light btn-sm" onClick={() => cameraInput.current.click()} disabled={!!ocr}>
+            <Icon name="camera" size={16} /> {imageSrc ? 'Retake' : 'Add card photo'}
+          </button>
+          <button className="btn btn-light btn-sm" onClick={() => galleryInput.current.click()} disabled={!!ocr}>
+            <Icon name="image" size={16} /> Gallery
+          </button>
+        </div>
+        <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={pickFile} />
+        <input ref={galleryInput} type="file" accept="image/*" hidden onChange={pickFile} />
+      </div>
+
+      {isEdit && (
+        <div className="quick-actions">
+          {number && (
+            <a className="action" href={telLink(number)}>
+              <Icon name="phone" size={18} /> Call
+            </a>
+          )}
+          {number && (
+            <a className="action action-wa" href={whatsappLink(number)} target="_blank" rel="noreferrer">
+              <Icon name="chat" size={18} /> WhatsApp
+            </a>
+          )}
+          {fields.email && (
+            <a className="action" href={mailLink(fields.email)}>
+              <Icon name="mail" size={18} /> Email
+            </a>
+          )}
+          {fields.website && (
+            <a className="action" href={websiteLink(fields.website)} target="_blank" rel="noreferrer">
+              <Icon name="globe" size={18} /> Website
+            </a>
+          )}
+          <button className="action" onClick={() => saveToContacts(fields)}>
+            <Icon name="userPlus" size={18} /> Contact
+          </button>
+        </div>
+      )}
+
+      <form
+        className="lead-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <fieldset className="card-section">
+          <legend>Interest</legend>
+          <div className="chips">
+            {INTEREST.map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={`chip chip-${value} ${fields.interest === value ? 'selected' : ''}`}
+                onClick={() => set('interest', value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="card-section">
+          <legend>Contact details</legend>
+          {TEXT_FIELDS.map(([key, label, props]) => (
+            <label key={key} className="field">
+              <span>{label}</span>
+              <input value={fields[key] || ''} onChange={(e) => set(key, e.target.value)} autoComplete="off" {...props} />
+            </label>
+          ))}
+          <label className="field">
+            <span>Address</span>
+            <textarea rows={2} value={fields.address || ''} onChange={(e) => set('address', e.target.value)} />
+          </label>
+        </fieldset>
+
+        <fieldset className="card-section">
+          <legend>Follow-up</legend>
+          <div className="chips chips-wrap">
+            {QUICK_NOTES.map((n) => (
+              <button type="button" key={n} className="chip chip-note" onClick={() => addNote(n)}>
+                + {n}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            <span>Notes</span>
+            <textarea
+              rows={3}
+              value={fields.notes || ''}
+              onChange={(e) => set('notes', e.target.value)}
+              placeholder="What are they looking for? Products, quantity, budget…"
+            />
+          </label>
+          <label className="field">
+            <span>Status</span>
+            <select value={fields.status} onChange={(e) => set('status', e.target.value)}>
+              {STATUS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Exhibition</span>
+            <input value={fields.event || ''} onChange={(e) => set('event', e.target.value)} />
+          </label>
+        </fieldset>
+
+        {fields.rawText && (
+          <details className="raw-text">
+            <summary>Text read from card / QR</summary>
+            <pre>{fields.rawText}</pre>
+          </details>
+        )}
+
+        {isEdit && (
+          <p className="muted small center">
+            Added {timeAgo(draft.lead.createdAt)}
+            {draft.lead.capturedBy && ` by ${draft.lead.capturedBy}`}
+          </p>
+        )}
+
+        <div className="save-bar">
+          <button type="button" className="btn btn-light" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving || !!ocr}>
+            {saving ? 'Saving…' : ocr ? 'Reading card…' : isEdit ? 'Save changes' : 'Save lead'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

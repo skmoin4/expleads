@@ -1,0 +1,18 @@
+# Render Blueprint: New > Blueprint > pick this repo, then fill in MONGO_URI and APP_PASSWORD.
+services:
+  - type: web
+    name: expo-lead-scanner
+    runtime: node
+    plan: free
+    buildCommand: npm run render-build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGO_URI
+        sync: false # MongoDB Atlas connection string
+      - key: APP_PASSWORD
+        sync: false # team password for the login screen
+      - key: JWT_SECRET
+        generateValue: true
