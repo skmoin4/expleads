@@ -991,13 +991,77 @@ textarea {
   cursor: pointer;
 }
 
-.qr-raw {
-  margin: 6px 0 0;
-  padding: 10px;
-  background: var(--bg);
-  border-radius: 8px;
-  font-size: 0.8rem;
-  white-space: pre-wrap;
+.qr-reading {
+  margin-top: 8px;
+}
+
+.qr-reading ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: piece;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.qr-reading li {
+  counter-increment: piece;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 2px 8px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+.qr-reading li + li {
+  border-top: 1px solid var(--border);
+}
+
+.qr-reading li::before {
+  content: counter(piece);
+  grid-row: span 2;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--primary-2);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.qr-piece {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.qr-use {
+  color: var(--green);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.qr-reading li.skipped::before {
+  background: var(--border);
+  color: var(--muted);
+}
+
+.qr-reading li.skipped .qr-piece {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.qr-reading li.skipped .qr-use {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.qr-exact {
+  margin: 10px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 

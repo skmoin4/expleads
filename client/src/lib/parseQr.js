@@ -117,6 +117,12 @@ const KEY_MAP = {
   linkedin: 'linkedin',
 };
 
+// Registration / badge numbers: kept in the notes as "Badge ID: …"
+const BADGE_ID_KEYS = new Set([
+  'id', 'regno', 'regid', 'regnumber', 'registrationno', 'registrationid', 'registrationnumber',
+  'badgeid', 'badgeno', 'badgenumber', 'visitorid', 'visitorno', 'delegateid', 'barcode', 'uid', 'ticketno', 'ticketid',
+]);
+
 /** Badge QR codes as JSON or "Name: X" lines. Returns null if nothing recognisable. */
 function parseKeyValues(pairs) {
   const out = emptyFields();
@@ -129,6 +135,7 @@ function parseKeyValues(pairs) {
     if (!value || typeof rawValue === 'object') continue;
     if (key === 'firstname' || key === 'fname') { first = value; found++; continue; }
     if (key === 'lastname' || key === 'lname' || key === 'surname') { last = value; found++; continue; }
+    if (BADGE_ID_KEYS.has(key)) { out.notes = `Badge ID: ${value}`; continue; }
     const field = KEY_MAP[key];
     if (!field) continue;
     found++;
