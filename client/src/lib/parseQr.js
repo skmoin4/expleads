@@ -233,8 +233,8 @@ export function parseQr(text) {
 
   if (/^[A-Za-z0-9\-_]{4,40}$/.test(t)) {
     return {
-      fields: emptyFields(),
-      note: `This QR code only has an ID (${t}), not the visitor's details. Scan their visiting card or type the details.`,
+      fields: { ...emptyFields(), notes: `Badge ID: ${t}` },
+      note: 'This QR code only has a badge number, not the visitor\'s name or contact details. Scan their visiting card or type the details.',
     };
   }
   return { fields: parseCardText(t) };

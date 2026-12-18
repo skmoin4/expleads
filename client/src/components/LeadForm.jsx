@@ -7,6 +7,7 @@ import { parseQr } from '../lib/parseQr.js';
 import { decodeQrFromFile } from '../lib/qr.js';
 import { mailLink, saveToContacts, telLink, timeAgo, websiteLink, whatsappLink } from '../lib/contact.js';
 import Icon from './Icon.jsx';
+import QrSummary from './QrSummary.jsx';
 
 const TEXT_FIELDS = [
   ['name', 'Name', { autoCapitalize: 'words' }],
@@ -32,21 +33,31 @@ const STATUS = [
 ];
 const QUICK_NOTES = ['Send quotation', 'Send brochure', 'Call back', 'Wants demo', 'Price enquiry', 'Meeting fixed'];
 
+/** The QR text saved with a lead: the whole raw text for a QR lead, or the "QR: …" part of a card lead. */
+function qrTextOfLead(lead) {
+  const parts = (lead.rawText || '').split('\n---\n');
+  const tagged = parts.find((p) => p.startsWith('QR: '));
+  if (tagged) return tagged.slice(4);
+  return lead.source === 'qr' ? parts[0] : '';
+}
+
+const qrInfo = (text, fromPhoto = false) => (text ? { text, fromPhoto, ...parseQr(text) } : null);
+
 function initialState(draft, defaultEvent) {
   const base = { ...emptyFields(), interest: 'warm', status: 'new', notes: '', event: defaultEvent, rawText: '' };
-  if (draft.lead) return { fields: { ...base, ...draft.lead }, note: '' };
+  if (draft.lead) return { fields: { ...base, ...draft.lead }, qr: qrInfo(qrTextOfLead(draft.lead)) };
   if (draft.qrText) {
-    const { fields, note } = parseQr(draft.qrText);
-    return { fields: { ...base, ...fields, source: 'qr', rawText: draft.qrText }, note: note || '' };
+    const qr = qrInfo(draft.qrText);
+    return { fields: { ...base, ...qr.fields, source: 'qr', rawText: draft.qrText }, qr };
   }
-  return { fields: { ...base, source: draft.source || 'manual' }, note: '' };
+  return { fields: { ...base, source: draft.source || 'manual' }, qr: null };
 }
 
 export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDeleted, onCancel, toast }) {
   const isEdit = Boolean(draft.lead?.id);
   const [init] = useState(() => initialState(draft, defaultEvent));
   const [fields, setFields] = useState(init.fields);
-  const [note, setNote] = useState(init.note);
+  const [qr, setQr] = useState(init.qr); // what the QR code said, shown in plain words
   const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
   const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
   const [saving, setSaving] = useState(false);
@@ -96,11 +107,18 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     try {
       text = await decodeQrFromFile(file);
     } catch {
-      return; // no QR code in the photo: nothing to add
+      // no QR code in this photo: forget the one from an earlier photo
+      if (aliveRef.current && rawRef.current.qr) {
+        rawRef.current.qr = '';
+        setQr((q) => (q?.fromPhoto ? null : q));
+      }
+      return;
     }
     if (!aliveRef.current || !text || text === rawRef.current.qr) return;
     rawRef.current.qr = text;
-    const { fields: fromQr, note: qrNote } = parseQr(text);
+    const info = qrInfo(text, true);
+    const fromQr = info.fields;
+    setQr(info);
     // QR data is exact, so it wins over text read from the photo; the user's own typing is kept
     setFields((f) => {
       const next = { ...f, rawText: rawText() };
@@ -111,7 +129,6 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
     });
     const found = Object.values(fromQr).filter(Boolean).length;
     if (found) toast(`QR code read: ${found} details added.`);
-    else if (qrNote) setNote(qrNote);
   }
 
   /** Reads the card text with AI when the server has it, otherwise with the free in-browser OCR. */
@@ -232,7 +249,11 @@ export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDe
         )}
       </header>
 
-      {note && <div className="notice">{note}</div>}
+      {qr && (
+        <div className="qr-summary-wrap">
+          <QrSummary qr={qr} />
+        </div>
+      )}
 
       <div className="photo-box">
         {imageSrc ? (
