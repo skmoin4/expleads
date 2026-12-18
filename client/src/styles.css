@@ -26,6 +26,8 @@
 html,
 body {
   margin: 0;
+  overflow-x: hidden; /* nothing may make the page wider than the phone screen */
+  max-width: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -661,6 +663,7 @@ textarea {
 
 .card-section .chips .chip {
   flex: 1;
+  min-width: 0;
 }
 
 .card-section .chips-wrap .chip {
@@ -762,6 +765,21 @@ textarea {
   transition: width 0.3s;
 }
 
+/* AI reading has no percentage: show a moving bar instead */
+.progress-busy div {
+  width: 35%;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
 .photo-tools {
   display: flex;
   gap: 8px;
@@ -800,13 +818,10 @@ textarea {
   margin: 16px 0 8px;
 }
 
-legend {
-  float: left;
-  width: 100%;
-  padding: 0;
-  margin-bottom: 10px;
-  font-weight: 700;
+.card-section .section-title {
+  margin: 0 0 10px;
   font-size: 0.95rem;
+  font-weight: 700;
 }
 
 .field {
@@ -814,7 +829,7 @@ legend {
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
-  clear: both;
+  min-width: 0;
 }
 
 .field:last-child {

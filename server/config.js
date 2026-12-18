@@ -11,6 +11,10 @@ export const config = {
   appPassword: process.env.APP_PASSWORD || '',
   jwtSecret: process.env.JWT_SECRET || '',
   clientDist: path.join(root, 'client', 'dist'),
+  // Optional: with a key set, cards and badges are read by Claude (much more accurate);
+  // without one, the free in-browser OCR is used.
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
+  aiModel: process.env.AI_MODEL || 'claude-opus-5-5',
 };
 
 if (!config.appPassword || !config.jwtSecret) {

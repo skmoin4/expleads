@@ -2,8 +2,11 @@
 
 Mobile web app for exhibitions: take a photo of a visitor's visiting card or scan their QR code, and their details are filled in automatically and saved to MongoDB.
 
-- **Visiting card**: photo → OCR in the phone's browser (Tesseract.js) → name, designation, company, mobile, phone, email, website, address
-- **QR code**: vCard, MECARD, BIZCARD, badge QR (JSON or `Name: …` lines), `tel:` / `mailto:` / website links
+- **Visiting card or exhibition badge**: photo → name, designation, company, mobile, phone, email, website, address
+  - **AI reader** (when `ANTHROPIC_API_KEY` is set on the server): Claude reads the photo. Handles badges, logos, angled or busy photos; skips the event's own details on a badge.
+  - **Free reader** (no key): OCR in the phone's browser (Tesseract.js) with badge-aware parsing. Works best on a clear, close photo.
+  - A QR code in the same photo is read too, and its details are added.
+- **QR code**: vCard, MECARD, BIZCARD, badge QR (JSON or `Name: …` lines), `tel:` / `mailto:` / website links. Many exhibition badges only carry a registration ID in the QR; the app says so and the printed name/company are read from the photo instead.
 - Every result opens in an editable form before saving. The card photo is stored with the lead.
 - Hot / Warm / Cold interest, follow-up status, quick notes, exhibition name, who captured it
 - Duplicate warning (same email or same phone number, in any format)
@@ -64,7 +67,7 @@ Then on Render, either:
 - **Or manually:** New → Web Service → this repo, with
   - Build command: `npm run render-build`
   - Start command: `npm start`
-  - Environment: `MONGO_URI`, `APP_PASSWORD`, `JWT_SECRET` (long random string), `NODE_VERSION=22`
+  - Environment: `MONGO_URI`, `APP_PASSWORD`, `JWT_SECRET` (long random string), `NODE_VERSION=22`, and optionally `ANTHROPIC_API_KEY` for the AI card reader
 
 Render gives the app an `https://….onrender.com` address, so the live QR camera works on phones. On the free plan the service sleeps after 15 minutes without visits and takes about a minute to wake up; open the link before visitors arrive, or use a paid plan during the exhibition.
 
@@ -78,12 +81,14 @@ server/
   routes/auth.js      login / logout / me
   models/CardImage.js card photos (stored in MongoDB)
   routes/leads.js     CRUD, search, stats, events, CSV export, card photo
+  routes/scan.js      AI card/badge reading (Claude), when ANTHROPIC_API_KEY is set
   middleware/auth.js  JWT check, blocks cross-site requests
 client/
   scripts/copy-ocr-assets.js  copies OCR engine + English data into public/ocr
   src/lib/parseCard.js        card text → fields
   src/lib/parseQr.js          QR formats → fields
-  src/lib/ocr.js              tesseract worker
+  src/lib/ocr.js              tesseract worker (free reader)
+  src/lib/qr.js               QR code from a photo
   src/components/             Scan, LeadForm, Leads, Settings, QR scanner
 ```
 
@@ -104,8 +109,12 @@ All routes need the login cookie (except login). Requests that change data must 
 | PUT | `/api/leads/:id` | update |
 | DELETE | `/api/leads/:id` | delete (and its photo) |
 | GET | `/api/health` | health check (no login) |
+| GET | `/api/scan/status` | `{ ai }`: is the AI card reader on |
+| POST | `/api/scan/card` | `{ image }` JPEG data URL → `{ fields, rawText }` |
 | GET | `/api/leads/:id/image` | card photo |
 
 ## Card reading accuracy
 
-Free OCR reads clear, printed cards well. It can miss text on glossy, dark, decorative or sideways cards, so staff should check the form before saving (use **Rotate** for sideways cards). For better accuracy, `readText` in `client/src/lib/ocr.js` can be swapped for an AI vision API that returns the same fields.
+The free reader handles clear, printed cards well, but it misses text on glossy, dark, decorative or sideways cards and on badge photos with a busy background. Staff should check the form before saving (use **Rotate** for sideways cards).
+
+For reliable results, turn on the AI reader: set `ANTHROPIC_API_KEY` (from console.anthropic.com → API Keys) on the server and restart. The model defaults to `claude-opus-5-5`; set `AI_MODEL` to use another one. Each scan is one API request with the photo (`server/routes/scan.js`), billed to that key. If the AI request fails, the app falls back to the free reader automatically. Settings → *Card reader* shows which reader is active.

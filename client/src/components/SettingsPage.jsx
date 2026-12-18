@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import Icon from './Icon.jsx';
 
-export default function SettingsPage({ user, event, setEvent, refreshKey, onLogout, toast }) {
+export default function SettingsPage({ user, aiEnabled, event, setEvent, refreshKey, onLogout, toast }) {
   const [value, setValue] = useState(event);
   const [events, setEvents] = useState([]);
   const [stats, setStats] = useState(null);
@@ -87,6 +87,15 @@ export default function SettingsPage({ user, event, setEvent, refreshKey, onLogo
             <Icon name="download" size={18} /> Download only "{event}"
           </a>
         )}
+      </section>
+
+      <section className="card-section">
+        <h2>Card reader</h2>
+        <p className="muted small">
+          {aiEnabled
+            ? 'AI card reading is on: visiting cards and exhibition badges are read by Claude.'
+            : 'Basic card reader (free, on the phone). For much better results, add ANTHROPIC_API_KEY on the server.'}
+        </p>
       </section>
 
       <section className="card-section">

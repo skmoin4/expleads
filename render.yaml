@@ -16,3 +16,5 @@ services:
         sync: false # team password for the login screen
       - key: JWT_SECRET
         generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false # optional: AI card reading

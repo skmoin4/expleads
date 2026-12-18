@@ -21,6 +21,10 @@ const MOBILE_LABEL = /\b(?:m|mob|mobile|cell|whatsapp|wa|hp)\b/i;
 const PHONE_LABEL = /\b(?:t|tel|telephone|ph|phone|o|off|office|landline|board|direct)\b/i;
 const FAX_LABEL = /\bfax\b|\bf\s*[:.]/i;
 const FREE_MAIL = /^(?:gmail|yahoo|ymail|hotmail|outlook|live|rediffmail|rediff|icloud|me|aol|proton|protonmail|zoho|mail|gmx)\./i;
+// Exhibition badges: words that belong to the event, not to the visitor
+const BADGE = /\b(?:visitor|visitors|delegate|delegates|exhibitor|exhibitors|trade visitor|business visitor)\b/i;
+const EVENT_WORDS = /\b(?:visitor|visitors|delegate|delegates|exhibitor|exhibitors|expo|exposition|exhibition|edition|organi[sz]er|organi[sz]ed|sponsor|sponsors|sponsored|partner|partners|badge|entry|pass|hall|stall|booth|conference|summit|congress|fair|venue|centre|center|working for health|technology partner|media partner|powered by|www)\b/i;
+const DATE_OR_VENUE = /\b(?:20\d\d|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|centre|center|venue|exhibition)\b/i;
 
 const uniq = (arr) => [...new Set(arr.filter(Boolean))];
 const words = (s) => s.split(/\s+/).filter(Boolean);
@@ -31,17 +35,41 @@ const has = (re, s) => {
 
 function cleanLine(line) {
   return line
-    .replace(/[|¦_~`•●■►«»“”"<>{}[\]©®™]/g, ' ')
+    .replace(/[|¦_~`•●■►«»“”‘’"<>{}[\]©®™=$#^]/g, ' ')
     .replace(/\s{2,}/g, ' ')
-    .replace(/^[\s\-–—:;.,*'!]+|[\s\-–—:;,*'!]+$/g, '')
-    .trim();
+    .replace(/^[^A-Za-z0-9+(@]+|[^A-Za-z0-9).]+$/g, '')
+    // a stray lowercase letter at either end is OCR noise from a logo or the card edge
+    .replace(/^[a-z]\s+(?=[A-Z])/, '')
+    .replace(/(?<=[A-Za-z]{2})\s+[a-z]$/, '')
+    .trim()
+    // "ga ERPA CHANDU", "XS ZOULTE ROUTEX": a 1-2 letter scrap in front of a line of capitals
+    .replace(/^[A-Za-z]{1,2}\s+(?=(?:[A-Z]{3,}[\s.&-]*){2,}$)/, '');
 }
 
-/** OCR often produces noise like "@ % ~" from logos and lines; drop those. */
+/** OCR often produces noise like "@ % ~" or "EE EE IEER" from logos and lines; drop those. */
 function isNoise(line) {
   if (line.length < 2) return true;
   const alnum = (line.match(/[A-Za-z0-9]/g) || []).length;
-  return alnum / line.length < 0.6;
+  if (alnum / line.length < 0.6) return true;
+  const letters = line.replace(/[^A-Za-z]/g, '');
+  return letters.length >= 6 && !/[aeiouy]/i.test(letters); // no vowels: not real words
+}
+
+/** How much a line looks like a person's name (higher is better). */
+function nameScore(line) {
+  const w = words(line);
+  if (/\d/.test(line) || w.length < 1 || w.length > 5 || line.length > 40) return -Infinity;
+  const longWords = w.filter((x) => x.replace(/[^A-Za-z]/g, '').length >= 3);
+  if (!longWords.length) return -Infinity;
+  let score = 0;
+  if (w.length >= 2 && w.length <= 4) score += 4;
+  if (/^[A-Za-z.'\- ]+$/.test(line)) score += 2;
+  else score -= 4;
+  const isTitle = w.every((x) => /^[A-Z][a-z'’-]+\.?$|^[A-Z]\.?$/.test(x));
+  if (isTitle || line === line.toUpperCase()) score += 3;
+  // single letters without a dot ("Y J", "f ZOULTE") are usually OCR noise, initials have dots
+  score -= w.filter((x) => /^[A-Za-z]$/.test(x)).length * 3;
+  return score;
 }
 
 function titleCase(s) {
@@ -133,12 +161,25 @@ export function parseCardText(text) {
     if ((rest.match(/[A-Za-z]/g) || []).length >= 2) textLines.push(rest);
   });
 
+  // Exhibition badge: the visitor's name and company are printed below the event's dates and venue,
+  // and the website / address on the badge belong to the event, not the visitor.
+  const isBadge = has(BADGE, all);
+  let start = 0;
+  if (isBadge) {
+    textLines.forEach((line, i) => {
+      if (has(DATE_OR_VENUE, line) && i < textLines.length - 1) start = i + 1;
+    });
+    const emailDomain = (emails[0] || '').split('@')[1] || '';
+    if (!emailDomain || !out.website.includes(emailDomain.split('.')[0])) out.website = '';
+  }
+
   const designations = [];
   const companies = [];
   const addresses = [];
   const candidates = [];
   textLines.forEach((line, i) => {
     const hasDigits = /\d/.test(line);
+    if (isBadge && (i < start || (has(EVENT_WORDS, line) && !has(STRONG_COMPANY, line)))) return;
     if (has(STRONG_COMPANY, line)) companies.push(line);
     else if (!hasDigits && has(DESIGNATION, line) && words(line).length <= 7) designations.push({ line, i });
     else if (has(ADDRESS, line) || (hasDigits && line.length > 12)) addresses.push(line);
@@ -152,13 +193,9 @@ export function parseCardText(text) {
   let bestScore = -Infinity;
   for (const c of candidates) {
     const w = words(c.line);
-    if (/\d/.test(c.line) || w.length > 5 || c.line.length > 40) continue;
-    let score = 10 - c.i;
-    if (w.length >= 2 && w.length <= 4) score += 4;
-    if (/^[A-Za-z.'\- ]+$/.test(c.line)) score += 2;
-    else score -= 4;
-    const isTitle = w.every((x) => /^[A-Z][a-z'’-]+\.?$|^[A-Z]\.?$/.test(x));
-    if (isTitle || c.line === c.line.toUpperCase()) score += 3;
+    let score = nameScore(c.line);
+    if (score === -Infinity) continue;
+    score += Math.max(0, 6 - (c.i - start)); // names are near the top (of the visitor block on a badge)
     if (emailLocal) {
       const parts = w.map((x) => x.toLowerCase().replace(/[^a-z]/g, '')).filter((x) => x.length > 2);
       if (parts.some((x) => emailLocal.includes(x))) score += 8;
@@ -177,11 +214,17 @@ export function parseCardText(text) {
   if (companies.length) {
     out.company = companies[0];
   } else {
-    const leftover = candidates.find((c) => c !== best && words(c.line).length <= 6 && !/\d/.test(c.line));
+    // On a badge the company is printed right after the name
+    const pool = isBadge && best ? candidates.filter((c) => c.i > best.i) : candidates;
+    // Of the next two lines, take the cleaner one (badges often print the company twice)
+    const [leftover] = pool
+      .filter((c) => c !== best && words(c.line).length <= 6 && !/\d/.test(c.line) && nameScore(c.line) > -Infinity)
+      .slice(0, 2)
+      .sort((a, b) => nameScore(b.line) - nameScore(a.line));
     out.company = leftover ? leftover.line : domainCompany(out.email, out.website);
   }
 
   out.designation = designations.slice(0, 2).map((d) => d.line).join(', ');
-  out.address = addresses.join(', ');
+  out.address = isBadge ? '' : addresses.join(', ');
   return out;
 }

@@ -47,6 +47,9 @@ export const api = {
   updateLead: (id, lead) => request('PUT', `/leads/${id}`, lead),
   deleteLead: (id) => request('DELETE', `/leads/${id}`),
 
+  scanStatus: () => request('GET', '/scan/status'),
+  scanCard: (image) => request('POST', '/scan/card', { image }),
+
   imageUrl: (lead) => `/api/leads/${lead.id}/image?v=${encodeURIComponent(lead.updatedAt)}`,
   exportUrl: (params) => `/api/leads/export.csv${query(params)}`,
 };

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { loadImage, prepareForOcr, renderCanvas } from '../lib/image.js';
+import { loadImage, renderCanvas } from '../lib/image.js';
 import { readText } from '../lib/ocr.js';
 import { emptyFields, parseCardText } from '../lib/parseCard.js';
 import { parseQr } from '../lib/parseQr.js';
+import { decodeQrFromFile } from '../lib/qr.js';
 import { mailLink, saveToContacts, telLink, timeAgo, websiteLink, whatsappLink } from '../lib/contact.js';
 import Icon from './Icon.jsx';
 
@@ -41,11 +42,11 @@ function initialState(draft, defaultEvent) {
   return { fields: { ...base, source: draft.source || 'manual' }, note: '' };
 }
 
-export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCancel, toast }) {
+export default function LeadForm({ draft, defaultEvent, aiEnabled, onSaved, onDeleted, onCancel, toast }) {
   const isEdit = Boolean(draft.lead?.id);
   const [init] = useState(() => initialState(draft, defaultEvent));
   const [fields, setFields] = useState(init.fields);
-  const [note] = useState(init.note);
+  const [note, setNote] = useState(init.note);
   const [photo, setPhoto] = useState(null); // new card photo (JPEG data URL) to upload
   const [ocr, setOcr] = useState(null); // { progress, label } while the card is being read
   const [saving, setSaving] = useState(false);
@@ -53,7 +54,8 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
   const imgRef = useRef(null);
   const rotationRef = useRef(0);
   const lastOcrRef = useRef(emptyFields());
-  const baseRawRef = useRef(init.fields.rawText || '');
+  // Raw text shown under "Text read from card / QR": what came with the lead, the photo's QR, the card text
+  const rawRef = useRef({ base: init.fields.rawText || '', qr: '', card: '' });
   const aliveRef = useRef(true);
   const cameraInput = useRef(null);
   const galleryInput = useRef(null);
@@ -70,31 +72,79 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
 
   const set = (key, value) => setFields((f) => ({ ...f, [key]: value }));
 
+  const rawText = () => {
+    const { base, qr, card } = rawRef.current;
+    return [base, qr && `QR: ${qr}`, card].filter(Boolean).join('\n---\n');
+  };
+
   async function handlePhoto(file) {
     try {
       const img = await loadImage(file);
       if (imgRef.current) URL.revokeObjectURL(imgRef.current.src);
       imgRef.current = img;
       rotationRef.current = 0;
-      await runOcr();
+      // A badge or card may also carry a QR code: read it from the same photo while the text is read
+      readQrInPhoto(file);
+      await readCard();
     } catch (err) {
       toast(err.message, 'error');
     }
   }
 
-  async function runOcr() {
+  async function readQrInPhoto(file) {
+    let text;
+    try {
+      text = await decodeQrFromFile(file, 'qr-photo-reader');
+    } catch {
+      return; // no QR code in the photo: nothing to add
+    }
+    if (!aliveRef.current || !text || text === rawRef.current.qr) return;
+    rawRef.current.qr = text;
+    const { fields: fromQr, note: qrNote } = parseQr(text);
+    // QR data is exact, so it wins over text read from the photo; the user's own typing is kept
+    setFields((f) => {
+      const next = { ...f, rawText: rawText() };
+      for (const [key, value] of Object.entries(fromQr)) {
+        if (value && (!f[key] || f[key] === lastOcrRef.current[key])) next[key] = value;
+      }
+      return next;
+    });
+    const found = Object.values(fromQr).filter(Boolean).length;
+    if (found) toast(`QR code read: ${found} details added.`);
+    else if (qrNote) setNote(qrNote);
+  }
+
+  /** Reads the card text with AI when the server has it, otherwise with the free in-browser OCR. */
+  async function extract(img, rotation, photoUrl) {
+    if (aiEnabled) {
+      setOcr({ progress: 0.5, label: 'Reading card with AI…', busy: true });
+      try {
+        const { fields: fromAi, rawText: text } = await api.scanCard(photoUrl);
+        return { parsed: { ...emptyFields(), ...fromAi }, text };
+      } catch (err) {
+        if (aliveRef.current) toast(`${err.message}. Using the basic card reader instead.`, 'error');
+      }
+    }
+    setOcr({ progress: 0, label: 'Preparing photo…' });
+    // The photo goes in as it is: contrast tricks were tested and made real badge photos read worse
+    const text = await readText(renderCanvas(img, 2400, rotation), (progress, label) => {
+      if (aliveRef.current) setOcr({ progress, label });
+    });
+    return { parsed: parseCardText(text), text };
+  }
+
+  async function readCard() {
     const img = imgRef.current;
     const rotation = rotationRef.current;
-    setPhoto(renderCanvas(img, 1600, rotation).toDataURL('image/jpeg', 0.82));
-    setOcr({ progress: 0, label: 'Preparing photo…' });
+    const photoUrl = renderCanvas(img, 1600, rotation).toDataURL('image/jpeg', 0.82);
+    setPhoto(photoUrl);
     try {
-      const canvas = prepareForOcr(renderCanvas(img, 2000, rotation, 2));
-      const text = await readText(canvas, (progress, label) => aliveRef.current && setOcr({ progress, label }));
+      const { parsed, text } = await extract(img, rotation, photoUrl);
       if (!aliveRef.current) return;
 
-      const parsed = parseCardText(text);
       const previous = lastOcrRef.current;
       lastOcrRef.current = parsed;
+      rawRef.current.card = (text || '').trim();
       // Fill empty fields and replace what the last read filled in, but never overwrite the user's typing
       setFields((f) => {
         const next = { ...f };
@@ -102,12 +152,12 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
           const untouched = !f[key] || f[key] === previous[key];
           if (untouched) next[key] = parsed[key] || (f[key] === previous[key] ? '' : f[key]);
         }
-        next.rawText = [baseRawRef.current, text.trim()].filter(Boolean).join('\n---\n');
+        next.rawText = rawText();
         return next;
       });
 
       const found = Object.values(parsed).filter(Boolean).length;
-      if (!found) toast('Could not read this card. Try Rotate, or retake the photo in better light.', 'error');
+      if (!found) toast('Could not read this card. Try Rotate, or retake the photo closer and in better light.', 'error');
       else toast(`Found ${found} details. Please check them before saving.`);
     } catch (err) {
       if (aliveRef.current) toast(`Card reader failed: ${err.message || err}`, 'error');
@@ -119,7 +169,7 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
   const rotate = () => {
     if (!imgRef.current) return;
     rotationRef.current = (rotationRef.current + 90) % 360;
-    runOcr();
+    readCard();
   };
 
   const pickFile = (e) => {
@@ -193,8 +243,8 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
         {ocr && (
           <div className="ocr-overlay">
             <div className="ocr-label">{ocr.label}</div>
-            <div className="progress">
-              <div style={{ width: `${Math.max(5, Math.round(ocr.progress * 100))}%` }} />
+            <div className={`progress ${ocr.busy ? 'progress-busy' : ''}`}>
+              <div style={ocr.busy ? undefined : { width: `${Math.max(5, Math.round(ocr.progress * 100))}%` }} />
             </div>
           </div>
         )}
@@ -213,6 +263,7 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
         </div>
         <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={pickFile} />
         <input ref={galleryInput} type="file" accept="image/*" hidden onChange={pickFile} />
+        <div id="qr-photo-reader" style={{ display: 'none' }} />
       </div>
 
       {isEdit && (
@@ -251,8 +302,8 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
           save();
         }}
       >
-        <fieldset className="card-section">
-          <legend>Interest</legend>
+        <section className="card-section">
+          <h3 className="section-title">Interest</h3>
           <div className="chips">
             {INTEREST.map(([value, label]) => (
               <button
@@ -265,10 +316,10 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
               </button>
             ))}
           </div>
-        </fieldset>
+        </section>
 
-        <fieldset className="card-section">
-          <legend>Contact details</legend>
+        <section className="card-section">
+          <h3 className="section-title">Contact details</h3>
           {TEXT_FIELDS.map(([key, label, props]) => (
             <label key={key} className="field">
               <span>{label}</span>
@@ -279,10 +330,10 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
             <span>Address</span>
             <textarea rows={2} value={fields.address || ''} onChange={(e) => set('address', e.target.value)} />
           </label>
-        </fieldset>
+        </section>
 
-        <fieldset className="card-section">
-          <legend>Follow-up</legend>
+        <section className="card-section">
+          <h3 className="section-title">Follow-up</h3>
           <div className="chips chips-wrap">
             {QUICK_NOTES.map((n) => (
               <button type="button" key={n} className="chip chip-note" onClick={() => addNote(n)}>
@@ -313,7 +364,7 @@ export default function LeadForm({ draft, defaultEvent, onSaved, onDeleted, onCa
             <span>Exhibition</span>
             <input value={fields.event || ''} onChange={(e) => set('event', e.target.value)} />
           </label>
-        </fieldset>
+        </section>
 
         {fields.rawText && (
           <details className="raw-text">

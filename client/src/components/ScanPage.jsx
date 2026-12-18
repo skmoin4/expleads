@@ -1,24 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { shrinkToFile } from '../lib/image.js';
 import { warmUpOcr } from '../lib/ocr.js';
+import { decodeQrFromFile } from '../lib/qr.js';
 import Icon from './Icon.jsx';
 import LeadCard from './LeadCard.jsx';
 import QrScannerModal from './QrScannerModal.jsx';
 
 const liveCameraAvailable = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-
-async function decodeQrPhoto(file) {
-  const { Html5Qrcode } = await import('html5-qrcode');
-  const reader = new Html5Qrcode('qr-file-reader', false);
-  try {
-    return await reader.scanFile(await shrinkToFile(file), false);
-  } catch {
-    return await reader.scanFile(file, false); // try the full-size photo once more
-  } finally {
-    reader.clear();
-  }
-}
 
 export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLead, onSeeAll, toast }) {
   const cardCamera = useRef(null);
@@ -54,7 +42,7 @@ export default function ScanPage({ refreshKey, onCard, onQr, onManual, onOpenLea
   const onQrPhoto = async (file) => {
     setDecoding(true);
     try {
-      onQr(await decodeQrPhoto(file));
+      onQr(await decodeQrFromFile(file, 'qr-file-reader'));
     } catch {
       toast('No QR code found. Take the photo closer and keep the QR code sharp.', 'error');
     } finally {

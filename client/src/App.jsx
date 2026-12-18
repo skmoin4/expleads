@@ -22,6 +22,7 @@ export default function App() {
   const [event, setEventState] = useState(() => localStorage.getItem(EVENT_KEY) || '');
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState(null);
+  const [aiEnabled, setAiEnabled] = useState(false);
   const toastTimer = useRef(null);
 
   const showToast = useCallback((message, type = 'ok') => {
@@ -37,6 +38,16 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // Does the server read cards with AI? (it does when ANTHROPIC_API_KEY is set)
+  useEffect(() => {
+    if (user) api.scanStatus().then((r) => setAiEnabled(r.ai)).catch(() => setAiEnabled(false));
+  }, [user]);
+
+  // Does the server read cards with AI? (it does when ANTHROPIC_API_KEY is set)
+  useEffect(() => {
+    if (user) api.scanStatus().then((r) => setAiEnabled(r.ai)).catch(() => setAiEnabled(false));
+  }, [user]);
 
   // The form needs a draft; after a page reload there is none, so go back to Scan.
   useEffect(() => {
@@ -118,6 +129,7 @@ export default function App() {
         {view === 'settings' && (
           <SettingsPage
             user={user}
+            aiEnabled={aiEnabled}
             event={event}
             setEvent={setEvent}
             refreshKey={refreshKey}
@@ -130,6 +142,7 @@ export default function App() {
             key={draft.key}
             draft={draft}
             defaultEvent={event}
+            aiEnabled={aiEnabled}
             onSaved={onSaved}
             onDeleted={onDeleted}
             onCancel={closeForm}

@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { requireAppHeader, requireAuth } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import leadRoutes from './routes/leads.js';
+import scanRoutes from './routes/scan.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -19,6 +20,7 @@ app.get('/api/health', (_req, res) => res.json({ ok: mongoose.connection.readySt
 app.use('/api', requireAppHeader);
 app.use('/api/auth', authRoutes);
 app.use('/api/leads', requireAuth, leadRoutes);
+app.use('/api/scan', requireAuth, scanRoutes);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // In production Express also serves the built React app (npm run build).
